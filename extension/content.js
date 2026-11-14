@@ -26,6 +26,10 @@
  * Text correction is handled by grammar-fixer.js (GrammarFixer, PlaceholderProtector).
  * Slop scoring lives here.
  *
+ * v1.3.8 — comments by authors with a flair are found again. Reddit draws
+ *          the flair with the same markup as the comment, just before it:
+ *          an emoji flair left the comment unfixed and unreportable, and a
+ *          text flair was fixed and scored in the comment's place.
  * v1.3.7 — the slop score reads the author's own words again: grammar fixes
  *          ran first and the score read the fixed text, so it barely saw
  *          grammar at all. A hero reply that loads late still saves the
@@ -211,41 +215,10 @@
     function extractCommentText(comment) {
         if (!comment) return '';
 
-        // --- Strategy 1: Shadow DOM ---
-        if (comment.shadowRoot) {
-            const shadow = comment.shadowRoot;
-            const candidates = [
-                shadow.querySelector('shreddit-text'),
-                shadow.querySelector('.RichTextJSON-root'),
-                shadow.querySelector('faceplate-formatted-text'),
-                shadow.querySelector('[slot="text"]'),
-                shadow.querySelector('div[data-slot="comment"]'),
-                shadow.querySelector('div[id$="-post-rtjson-content"]'),
-            ].filter(Boolean);
-
-            for (const el of candidates) {
-                const txt = authorText(el).trim();
-                if (txt.length > 0) return txt;
-            }
-        }
-
-        // --- Strategy 2: Light DOM ---
-        const lightSelectors = [
-            'shreddit-text',
-            '.RichTextJSON-root',
-            'faceplate-formatted-text',
-            '[slot="text"]',
-            'div[id$="-post-rtjson-content"]',
-            'div.text-14',
-            '.comment-body',
-        ];
-
-        for (const sel of lightSelectors) {
-            const el = comment.querySelector(sel);
-            if (el) {
-                const txt = authorText(el).trim();
-                if (txt.length > 0) return txt;
-            }
+        // --- Strategies 1 and 2: the body, shadow DOM then light DOM ---
+        for (const el of bodyCandidates(comment)) {
+            const txt = authorText(el).trim();
+            if (txt.length > 0) return txt;
         }
 
         // --- Strategy 3: Text node walker ---
@@ -259,6 +232,7 @@
 
             if (parent && parent.closest('shreddit-comment') !== comment) continue;
             if (parent && parent.closest('blockquote, pre, code, a[href^="http"], [class*="code"]')) continue;
+            if (parent && parent.closest(FLAIR)) continue;
 
             const val = node.textContent.trim();
             if (!val || uiChromePattern.test(val)) continue;
@@ -282,6 +256,31 @@
         '[slot="text"]', 'div[data-slot="comment"]', 'div[id$="-post-rtjson-content"]',
         'div.text-14', '.comment-body',
     ];
+    // Where a comment's body may be, best first: its own rtjson body by exact
+    // id, then every match of every body selector, never just the first. A
+    // user's flair is rendered with the same markup (an id of plain
+    // "-post-rtjson-content") and comes before the body: taking the first
+    // match found an empty emoji flair, gave up, and left a comment unfixed,
+    // unreportable and scored on page chrome. A
+    // flair with text would have been fixed and scored instead of the comment.
+    const FLAIR = '.flair-content, author-flair-event-handler, [aria-label^="Flair"]';
+    function* bodyCandidates(comment) {
+        const id = comment.getAttribute('thingid');
+        const roots = comment.shadowRoot ? [comment.shadowRoot, comment] : [comment];
+        const seen = new Set();
+        for (const root of roots) {
+            const sels = id ? [`[id="${CSS.escape(id)}-post-rtjson-content"]`, ...BODY_SELECTORS] : BODY_SELECTORS;
+            for (const sel of sels) {
+                for (const el of root.querySelectorAll(sel)) {
+                    if (seen.has(el)) continue;
+                    seen.add(el);
+                    if (el.closest(FLAIR)) continue;
+                    if (root === comment && el.closest('shreddit-comment') !== comment) continue;
+                    yield el;
+                }
+            }
+        }
+    }
     // Read for context, never written.
     const FIX_FROZEN = 'a, code, kbd, samp, img, faceplate-number, [contenteditable], textarea, input';
     // Not prose at all: quoted text belongs to someone else, code is code.
@@ -296,17 +295,12 @@
     // this comment (not a nested reply) and actually holds text. With no such
     // element the comment is left unfixed rather than walking Reddit's buttons.
     function commentBody(comment) {
-        const roots = comment.shadowRoot ? [comment.shadowRoot, comment] : [comment];
-        for (const root of roots) {
-            for (const sel of BODY_SELECTORS) {
-                const el = root.querySelector(sel);
-                if (!el) continue;
-                if (root === comment && el.closest('shreddit-comment') !== comment) continue;
-                if (getElementText(el).trim()) return el;
-            }
+        for (const el of bodyCandidates(comment)) {
+            if (getElementText(el).trim()) return el;
         }
         return null;
     }
+
 
     // Reddit's custom elements are often laid out inline inside a sentence.
     function isInline(el) {
