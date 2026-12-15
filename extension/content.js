@@ -100,58 +100,10 @@
     // CONFIGURATION
     // =========================================================================
     //
-    // These are the values you actually want to tune. Everything below this
-    // block is machinery. You can change any value here and reload the page.
-
-    const CONFIG = {
-
-        // --- Scoring weights -------------------------------------------------
-        // These four must add up to 1.0. They control how much each type of
-        // badness contributes to the final slop score.
-        WEIGHT_GRAMMAR:     0.6,   // Missing apostrophes, lowercase "i", etc.
-        WEIGHT_SLANG:       0.3,   // "ur", "rn", "idk", "wanna", etc.
-        WEIGHT_STYLE:       0.1,   // No sentence capitalisation, all-lowercase walls of text.
-        WEIGHT_PUNCTUATION: 0.0,   // No terminal punctuation, excessive emoji density.
-
-        // --- Nuke thresholds -------------------------------------------------
-        // A comment must fail at least one of these to be considered for hiding.
-        MIN_LENGTH:           200,  // Minimum character count to survive on length alone.
-        SCORE_NUKE_THRESHOLD: 15,   // Slop score at or above this = low-effort regardless of length.
-        ENABLE_NUKE_BY_SCORE: true, // Set false to only nuke by length, ignoring the score.
-
-        // --- Hero detection --------------------------------------------------
-        // A reply must clear both of these to rescue its lazy parent from being
-        // hidden (turning a nuke into a shame badge + hero badge instead).
-        CHILD_MIN_LENGTH: 200,  // Minimum characters in a reply to be considered a hero.
-        CHILD_MIN_WORDS:   35,  // Minimum word count in a reply to be considered a hero.
-
-        // --- Upvote immunity -------------------------------------------------
-        // Comments at or above this upvote count are never hidden, however
-        // weak. They can still wear the tuxedo if a hero replies.
-        USE_UPVOTE_IMMUNITY: true,
-        UPVOTE_THRESHOLD:    800,
-
-        // --- Display ---------------------------------------------------------
-        ENABLE_SCORE_DISPLAY: false, // Show a coloured "SLOP N" badge on every comment (useful for tuning).
-        SHOW_PLACEHOLDERS:    false, // Replace hidden comments with a visible "[hidden]" marker.
-        WEIGHT_EMOJI:         1.0,   // Reserved for future emoji scoring; not yet wired into computeScore().
-
-        // --- Style penalties -------------------------------------------------
-        // These feed into the style component of the slop score.
-        ALL_LOWER_PENALTY:       2.0, // Points added per 100 words when entire comment is lowercase.
-        ALL_LOWER_MIN_LEN:       150, // Only apply the all-lowercase penalty above this character count.
-        EMOJI_DENSITY_THRESHOLD: 20,  // Emoji per 100 words above this triggers the emoji penalty.
-        EMOJI_PENALTY:           3,   // Points added to punctuation score when emoji density is too high.
-
-        // --- Grammar fixing --------------------------------------------------
-        ENABLE_GRAMMAR_FIXES: true, // Rewrite visible text nodes in-place to fix apostrophes, caps, slang.
-
-        // --- Visual badges ---------------------------------------------------
-        SHAME_EMOJI: "🤵‍♂️",
-        SHAME_LABEL: " ",
-        HERO_EMOJI:  "⭐",
-        HERO_LABEL:  " ",
-    };
+    // The values you actually want to tune are in defaults.js, shared with the
+    // panel. Everything below is machinery. This is a copy, because loadSettings
+    // and the storage listener change CONFIG.
+    const CONFIG = { ...globalThis.TuxDefaults.CONFIG };
 
 
     // =========================================================================
@@ -294,6 +246,107 @@
     // The comment's own text element, or null. Only an element that belongs to
     // this comment (not a nested reply) and actually holds text. With no such
     // element the comment is left unfixed rather than walking Reddit's buttons.
+    // Media: a picture, GIF or video in the comment's own content. A comment
+    // with media is never judged on its length, because the picture is the
+    // point; its words still count towards the slop score. Emotes are not
+    // media: they are words drawn as pictures.
+    //
+    // An empty comment is judged only on evidence that it really has nothing
+    // to read: pictures (emotes too) in its own content, no words anywhere
+    // beside them, and nothing Tux cannot see into. Text skipped elsewhere
+    // (a quote, a link) counts as words here. Otherwise it is unread, and left
+    // alone. If in doubt, the answer is "unread".
+    const MEDIA = 'img, video, shreddit-player';
+    function shadowOf(el) {
+        // Chrome lets an extension see closed shadow roots too. Where it can't
+        // be asked, an unopened custom element is something we cannot see into.
+        const ask = typeof chrome !== 'undefined' && chrome.dom?.openOrClosedShadowRoot;
+        if (ask) return ask(el) || null;
+        return el.shadowRoot || (el.localName.includes('-') ? undefined : null);
+    }
+    // Reddit marks its emotes in the alt text (":kekw:") or serves them from its
+    // emoji host; failing both, a loaded image drawn at emote size is one. Only
+    // a loaded image's drawn size is evidence: width and height attributes can
+    // be overridden by CSS, and an image still loading (or broken) is drawn as a
+    // placeholder whose size says nothing. Until it loads it counts as media,
+    // and its load is a reason to look again (watchMedia).
+    const EMOTE_MAX = 40;
+    function isEmote(img) {
+        if (img.localName !== 'img') return false;
+        if (/^:[^:\s]+:$/.test(img.getAttribute('alt') || '')) return true;
+        try { if (/(^|\.)emoji\.redditmedia\.com$/.test(new URL(img.src, document.baseURI).hostname)) return true; } catch {}
+        if (!img.complete || !img.naturalWidth) return false;
+        // A hidden comment draws nothing, and its pictures measure zero. That
+        // is no evidence either way: keep what the picture last measured as,
+        // or hiding a comment would change its verdict and show it again. The
+        // answer belongs to the picture shown, not the element: a new source
+        // has not been measured.
+        const src = img.currentSrc || img.src;
+        const box = img.getBoundingClientRect();
+        if (!box.width || !box.height) {
+            const was = emoteSize.get(img);
+            return was?.src === src ? was.emote : false;
+        }
+        const emote = box.width <= EMOTE_MAX && box.height <= EMOTE_MAX;
+        emoteSize.set(img, { src, emote });
+        return emote;
+    }
+    const emoteSize = new WeakMap();
+    function lookAt(comment) {
+        const body = [...bodyCandidates(comment)][0];
+        if (!body) return { media: false, wordless: false };
+        const box = body.closest('[slot="comment"]') || body.parentElement || body;
+        let media = false, pictures = false, words = false, opaque = false;
+        // An element is read through its shadow root and its children alike;
+        // a player is media, and is still looked inside.
+        const visit = el => {
+            const shadow = shadowOf(el);
+            if (shadow === undefined) opaque = true;
+            else if (shadow) walk(shadow);
+            walk(el);
+        };
+        const walk = root => {
+            for (const n of root.childNodes) {
+                if (n.nodeType === Node.TEXT_NODE) { if (n.nodeValue.trim()) words = true; continue; }
+                if (n.nodeType !== Node.ELEMENT_NODE) continue;
+                if (n.matches('script, style, template, svg, shreddit-comment') || n.matches(FLAIR)) continue;
+                if (n.matches(MEDIA)) { pictures = true; if (!isEmote(n)) media = true; }
+                visit(n);
+            }
+        };
+        visit(box);
+        return { media, wordless: pictures && !words && !opaque };
+    }
+
+    // What a judged comment's media looked like when it was judged. Media can
+    // change afterwards without its words changing: a picture added or taken
+    // away, an image that loads and turns out to be emote-sized. When the
+    // answer changes, the thread is judged again (one re-judgment per burst).
+    const judgedMedia = new WeakMap();
+    const mediaKey = seen => `${seen.media}/${seen.wordless}`;
+    let mediaRejudge = 0;
+    function mediaChanged(comment) {
+        if (!comment?.hasAttribute('data-processed') || !judgedMedia.has(comment)) return;
+        if (comment.parentElement?.closest('shreddit-comment')) return;   // a reply's media is its own
+        if (mediaKey(lookAt(comment)) === judgedMedia.get(comment) || mediaRejudge) return;
+        mediaRejudge = setTimeout(() => { mediaRejudge = 0; reevaluate(); }, 50);
+    }
+    // Tux's own additions to a page: badges, placeholders, parade stamps and
+    // cards. Adding or removing them changes nothing about a comment's media.
+    const OURS = '.grammar-score, .shame-badge, .hero-badge, .nuker-placeholder, [data-grammar-fixer-ui]';
+    const onlyOurs = m => m.type === 'childList' &&
+        [...m.addedNodes, ...m.removedNodes].every(n => n.nodeType === Node.ELEMENT_NODE && n.matches(OURS));
+    // The comment that owns a node, across shadow boundaries.
+    function ownerComment(node) {
+        while (node) {
+            const c = node.closest?.('shreddit-comment');
+            if (c) return c;
+            const root = node.getRootNode?.();
+            node = root instanceof ShadowRoot ? root.host : null;
+        }
+        return null;
+    }
+
     function commentBody(comment) {
         for (const el of bodyCandidates(comment)) {
             if (getElementText(el).trim()) return el;
@@ -356,18 +409,7 @@
     // What counts as slop is Tux's judgement, not the fixer's. The fixer
     // (grammar-fixer.js) only repairs grammar and never rewrites slang,
     // because "idk" and "rn" carry tone. Slang still counts against the score.
-    const DEFAULT_SLOP_WEIGHTS = {
-        // Missing apostrophes, lowercase "i"
-        arent: ['grammar', 4], cant: ['grammar', 4], couldnt: ['grammar', 2],
-        didnt: ['grammar', 5], dont: ['grammar', 6], havent: ['grammar', 2],
-        hes: ['grammar', 5], isnt: ['grammar', 5], shes: ['grammar', 4],
-        shouldnt: ['grammar', 2], theyre: ['grammar', 5], wont: ['grammar', 4],
-        wouldnt: ['grammar', 2], youre: ['grammar', 6], i: ['grammar', 4],
-        // Slang: scored, never rewritten
-        cuz: ['slang', 4], idc: ['slang', 2], idk: ['slang', 1], ikr: ['slang', 4],
-        imo: ['slang', 1], kinda: ['slang', 1], rn: ['slang', 6], tbh: ['slang', 1],
-        ur: ['slang', 5], wanna: ['slang', 2],
-    };
+    const DEFAULT_SLOP_WEIGHTS = globalThis.TuxDefaults.DEFAULT_SLOP_WEIGHTS;   // defaults.js; setSlopWeights copies it
     // Case-insensitive ("Dont" at a sentence start is still missing its
     // apostrophe), except that a correct capital "I" is not an error: counting
     // it would punish careful first-person writing.
@@ -500,12 +542,7 @@
     // everything else in CONFIG stays code-only. Without chrome.storage,
     // CONFIG's defaults simply apply.
 
-    const TUNABLE = [
-        'MIN_LENGTH', 'SCORE_NUKE_THRESHOLD', 'ENABLE_NUKE_BY_SCORE',
-        'CHILD_MIN_LENGTH', 'CHILD_MIN_WORDS', 'USE_UPVOTE_IMMUNITY',
-        'UPVOTE_THRESHOLD', 'ENABLE_GRAMMAR_FIXES', 'ENABLE_SCORE_DISPLAY',
-        'SHOW_PLACEHOLDERS', 'WEIGHT_GRAMMAR', 'WEIGHT_SLANG', 'WEIGHT_STYLE',
-    ];
+    const TUNABLE = globalThis.TuxDefaults.TUNABLE;   // defaults.js
     const DEFAULTS = Object.fromEntries(TUNABLE.map(k => [k, CONFIG[k]]));
     const hasStorage = typeof chrome !== 'undefined' && !!chrome.storage?.local;
 
@@ -612,8 +649,9 @@
         },
 
         heard(mutations) {
-            const pending = new Set();
+            const pending = new Set(), touched = new Set();
             for (const m of mutations) {
+                if (!onlyOurs(m)) touched.add(ownerComment(m.target.nodeType === Node.ELEMENT_NODE ? m.target : m.target.parentElement));
                 if (m.type === 'characterData' && this.produced.get(m.target) === m.target.nodeValue) continue;
                 const node = m.target.nodeType === Node.ELEMENT_NODE ? m.target : m.target.parentElement;
                 if (!node) continue;
@@ -633,6 +671,7 @@
                 guarded('hero', c, () => NukerEngine.heroArrived(c));   // its text may only now be long enough
             }
             if (rejudge) reevaluate();
+            else for (const c of touched) if (c) guarded('media', c, () => mediaChanged(c));
         },
     };
 
@@ -889,7 +928,17 @@
                     setTimeout(() => guarded('judge', comment, () => this.processComment(comment)), TEXT_WAIT_MS);
                     return;
                 }
-                STATS.failures.noText++;
+            }
+            const seen = lookAt(comment);
+            judgedMedia.set(comment, mediaKey(seen));
+            if (!cleanText && !comment.hasAttribute('collapsed')) {
+                // Never hide what could not be read: count it and leave it alone.
+                if (!seen.wordless) {
+                    STATS.failures.noText++;
+                    if (paradeOn()) Parade.dim(comment);
+                    comment.setAttribute('data-processed', 'true');
+                    return;
+                }
             }
 
             // Grammar fixes run before the hide decision — intentionally.
@@ -912,15 +961,20 @@
             // Weak: collapsed (Reddit drops the text of very short comments, and
             // the collapse is itself the signal), too short, or too sloppy.
             STATS.judged++;
-            const collapsed = !cleanText || cleanText.length < 3;
+            // With media the picture is the point, so there is no length rule:
+            // not "Short", and not "Collapsed" for having few or no words. A
+            // comment Reddit itself collapsed and sent without text still is.
+            const byLength = !seen.media;
+            const collapsed = byLength ? !cleanText || cleanText.length < 3
+                                       : !cleanText && comment.hasAttribute('collapsed');
             let reason = collapsed ? 'Collapsed' : null;
             let score = 0;
-            if (!collapsed) {
+            if (!collapsed && cleanText) {
                 score = GrammarService.computeScore(GrammarService.analyze(rawText));
                 GrammarService.attachScoreBadge(comment, score);
                 if (CONFIG.ENABLE_NUKE_BY_SCORE && score >= CONFIG.SCORE_NUKE_THRESHOLD) {
                     reason = `Slop (${score.toFixed(1)})`;
-                } else if (cleanText.length < CONFIG.MIN_LENGTH) {
+                } else if (byLength && cleanText.length < CONFIG.MIN_LENGTH) {
                     reason = `Short (${cleanText.length} chars)`;
                 }
             }
@@ -950,7 +1004,7 @@
                 }
             } else if (paradeOn()) {
                 // Passed. Within a quarter of either line, it barely did.
-                const nearLength = cleanText.length < CONFIG.MIN_LENGTH * 1.25;
+                const nearLength = byLength && cleanText.length < CONFIG.MIN_LENGTH * 1.25;
                 const nearSlop   = CONFIG.ENABLE_NUKE_BY_SCORE && score >= CONFIG.SCORE_NUKE_THRESHOLD * 0.75;
                 if (nearSlop)        Parade.near(comment, `SLOP ${Math.round(score)}`);
                 else if (nearLength) Parade.near(comment, `${cleanText.length} CHARS`);
@@ -1086,6 +1140,10 @@
         if (text) Report.open(block, { kind: 'missed', before: text, after: text, corrections: [] }, e.clientX, e.clientY);
     }
     document.addEventListener('click', onAltClick, true);
+    for (const type of ['load', 'loadedmetadata'])
+        document.addEventListener(type, e => {
+            if (e.target?.matches?.(MEDIA)) guarded('media', ownerComment(e.target), () => mediaChanged(ownerComment(e.target)));
+        }, true);
 
     const processor = new CommentProcessor();
     loadSettings().then(() => processor.start());

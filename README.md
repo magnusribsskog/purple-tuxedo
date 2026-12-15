@@ -21,7 +21,8 @@ Everything happens locally in your browser. Nothing is sent anywhere.
 
 Each top-level comment is weighed on two things:
 
-- **Length.** Below a minimum (200 characters by default), it is low-effort.
+- **Length.** Below a minimum (200 characters by default), it is low-effort,
+  unless it has a picture, GIF or video in it (see below).
 - **Slop score.** A tally of missing apostrophes, lowercase `i`, slang and
   sentences that start in lowercase, scaled by the comment's length. At or above a
   threshold (15 by default), it is low-effort however long it is.
@@ -47,18 +48,31 @@ and 35 words, not shouting, not mostly symbols, and in sentences.
 
 ## The panel
 
-Click the toolbar icon on a Reddit thread to see what Tux did there and to
-tune it. Changes apply to the open thread at once.
+Click the toolbar icon. You can set your preferences from any tab; on a Reddit
+thread, the panel also shows what Tux did there, and changes apply to the open
+thread at once.
 
-- **This page:** comments judged, hidden (and why), tuxedos, heroes, comments
-  spared by upvotes, paragraphs fixed.
-- **Lookup failures:** comments Tux could not read and therefore left alone.
-  These should be zero. If they climb, Reddit has changed its page structure;
-  Tux degrades by doing nothing rather than by guessing.
-- **Hiding, heroes, upvote immunity:** every threshold above.
-- **What counts as slop:** the word list (each word, whether it counts as
-  grammar or slang, and its points), your own additions, and the weight of
-  each category.
+- **Thread:** comments judged, hidden (and why), tuxedos, heroes, comments
+  spared by upvotes and paragraphs fixed. The Brainrot Parade and the display
+  switches are here too.
+- **Rules:** every threshold above, for hiding, heroes and upvote immunity.
+- **Scoring:** the word list (each word, whether it counts as grammar or
+  slang, and its points), your own additions, and the weight of each category.
+- **Other sites:** the experimental grammar fixer, described below.
+
+To make the panel larger or smaller, drag the grip in its bottom-left corner.
+Double-click the grip to go back to 100%. It works from the keyboard as well:
+tab to it and use the arrow keys.
+
+**Lookup failures** on the Thread tab counts comments Tux could not read. It
+leaves those alone, and the number should be zero. If it climbs, Reddit has
+probably changed its page structure.
+
+A comment with a picture, GIF or video in it is never hidden for being
+short: the picture is the point. Any words in it still count towards the slop
+score. Emotes don't count as pictures, so "lol" with an emote is still a short
+comment. A comment Reddit has collapsed and sent without its text counts as
+low-effort.
 
 ## The Brainrot Parade 🦆
 

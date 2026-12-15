@@ -1,55 +1,43 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="resize.js"></script>
 <title>Purple Tuxedo</title>
-<style>
-  :root { --purple: #9b4d96; --gold: #b8860b; --fg: #e8e6ea; --dim: #9a96a0; --bg: #1c1a20; --line: #2f2c35; --red: #e0605a; }
-  body { margin: 0; width: 300px; font: 13px/1.4 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-  header { padding: 10px 12px; background: var(--purple); display: flex; justify-content: space-between; align-items: baseline; }
-  header b { font-size: 14px; } header span { opacity: .8; font-size: 11px; }
-  section { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  h2 { margin: 2px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); }
-  .grid { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; }
-  .grid .n { text-align: right; font-variant-numeric: tabular-nums; }
-  .tux { color: #c58bc1; } .hero { color: #e0b440; }
-  .fail { color: var(--red); font-weight: 600; }
-  .ok { color: var(--dim); }
-  label { display: grid; grid-template-columns: 1fr 64px; align-items: center; gap: 8px; margin: 3px 0; }
-  label.check { grid-template-columns: 1fr auto; }
-  input[type=number] { width: 60px; background: #26232b; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
-  .note { color: var(--dim); font-size: 11px; margin: 4px 0 0; }
-  button { margin-top: 6px; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; cursor: pointer; }
-  button:hover { color: var(--fg); }
-  #offpage { color: var(--dim); }
-  #words { max-height: 168px; overflow-y: auto; margin: 2px 0 4px; }
-  .w { display: grid; grid-template-columns: 1fr 70px 44px 18px; gap: 4px; align-items: center; margin: 2px 0; }
-  .w input[type=number] { width: 40px; }
-  .w select, .w input[type=text] { background: #26232b; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 3px; font: inherit; min-width: 0; }
-  .w .x { border: 0; margin: 0; padding: 0; color: var(--dim); }
-  .w .x:hover { color: var(--red); }
-  #add { margin: 0; padding: 2px 6px; }
-  #parade { margin: 0 8px 0 0; font-weight: 600; color: var(--fg); border-color: var(--purple); }
-  #parade.on { background: var(--purple); color: #fff; }
-  #fixParade { margin: 4px 0; font-weight: 600; color: var(--fg); border-color: var(--purple); }
-  #fixParade.on { background: var(--purple); color: #fff; }
-</style>
+<link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<header><b>🤵‍♂️ Purple Tuxedo</b><span id="ver"></span></header>
-
+<header><img src="icons/icon48.png" alt="" width="42" height="42">
+  <h1>Purple Tuxedo</h1><span id="ver"></span></header>
+<nav aria-label="Settings">
+  <button aria-controls="thread" aria-pressed="true">Thread</button>
+  <button aria-controls="rules" aria-pressed="false">Rules</button>
+  <button aria-controls="scoring" aria-pressed="false">Scoring</button>
+  <button aria-controls="sites" aria-pressed="false">Other sites</button>
+</nav>
+<main id="thread">
 <section>
-  <h2>This page</h2>
-  <div id="offpage" hidden>No Reddit thread here.</div>
+  <h2>Thread report</h2>
+  <div id="offpage" hidden>No Reddit thread here. You can still set your preferences.</div>
   <div id="stats" class="grid" hidden></div>
 </section>
 
 <section id="paradeBox" hidden>
   <button id="parade">🦆 Brainrot Parade</button>
   <span id="paradeState" class="note"></span>
-  <p class="note">Hides nothing: every verdict gets a stamp, and Mr. Duck rules on it.</p>
+  <p class="note">Mr. Duck stamps each verdict. Nothing is hidden.</p>
 </section>
 
+<section>
+  <h2>Display</h2>
+  <label class="check">Fix grammar <input type="checkbox" data-key="ENABLE_GRAMMAR_FIXES"></label>
+  <label class="check">Show slop score on comments <input type="checkbox" data-key="ENABLE_SCORE_DISPLAY"></label>
+  <label class="check">Mark hidden comments <input type="checkbox" data-key="SHOW_PLACEHOLDERS"></label>
+  <p class="note">Changes apply to the open thread at once.</p>
+</section>
+
+</main>
+<main id="rules" hidden>
 <section>
   <h2>Hiding</h2>
   <label>Minimum length (chars) <input type="number" data-key="MIN_LENGTH" min="0" step="10"></label>
@@ -67,34 +55,31 @@
   <h2>Upvote immunity</h2>
   <label class="check">Never hide popular comments <input type="checkbox" data-key="USE_UPVOTE_IMMUNITY"></label>
   <label>Popular at (upvotes) <input type="number" data-key="UPVOTE_THRESHOLD" min="0" step="50"></label>
-  <p class="note">Popular comments can still wear the tuxedo if a hero replies.</p>
+  <p class="note">A hero reply can still earn them a tuxedo.</p>
 </section>
 
+  <button id="reset">Reset all Reddit settings</button>
+</main>
+<main id="scoring" hidden>
 <section>
   <h2>What counts as slop</h2>
   <label>Grammar weight <input type="number" data-key="WEIGHT_GRAMMAR" min="0" step="0.1"></label>
   <label>Slang weight <input type="number" data-key="WEIGHT_SLANG" min="0" step="0.1"></label>
   <label>Style weight <input type="number" data-key="WEIGHT_STYLE" min="0" step="0.1"></label>
+  <h2>Word list</h2>
   <div id="words"></div>
-  <div class="w"><input type="text" id="newWord" placeholder="add a word">
-    <select id="newCat"><option>slang</option><option>grammar</option></select>
-    <input type="number" id="newPts" value="2" min="0" step="1"><button id="add" title="Add">+</button></div>
+  <div class="w"><input type="text" id="newWord" aria-label="New word" placeholder="add a word">
+    <select id="newCat" aria-label="Category"><option>slang</option><option>grammar</option></select>
+    <input type="number" id="newPts" aria-label="Points" value="2" min="0" step="1"><button id="add" aria-label="Add word">+</button></div>
   <p class="note">Points per use, scaled by length. Slang is scored, never rewritten.</p>
 </section>
 
-<section>
-  <h2>Display</h2>
-  <label class="check">Fix grammar <input type="checkbox" data-key="ENABLE_GRAMMAR_FIXES"></label>
-  <label class="check">Show slop score on comments <input type="checkbox" data-key="ENABLE_SCORE_DISPLAY"></label>
-  <label class="check">Mark hidden comments <input type="checkbox" data-key="SHOW_PLACEHOLDERS"></label>
-  <button id="reset">Reset to defaults</button>
-  <p class="note">Changes apply to the open thread at once.</p>
-</section>
-
+</main>
+<main id="sites" hidden>
 <section>
   <h2>Other sites (experimental)</h2>
   <label class="check">Fix grammar on other sites <input type="checkbox" id="otherSites"></label>
-  <p class="note">Reload open pages after changing this setting.</p>
+  <p class="note">Off by default. Reload open pages after changing this setting.</p>
   <button id="fixParade" hidden>🦆 Parade the fixes</button>
   <p class="note" id="fixParadeNote" hidden>Stamps every paragraph fixed on this page. Click a stamp to report it; alt-click any paragraph to report a fix it missed. Leaves by itself after ten minutes.</p>
   <div id="reportBox" hidden>
@@ -102,9 +87,11 @@
     <button id="discard" title="Throw away the findings in the report">✕</button>
     <label>Report folder (inside Downloads) <input type="text" id="reportFolder" placeholder="tux-bugs"></label>
   </div>
-  <p class="note">Off by default. Some sites rebuild their pages in ways the fixer doesn't handle yet. Takes effect when a page next loads; a small pill on each page then shows what was changed and can switch it off for that site.</p>
+  <p class="note">Use the pill on a page to review changes or switch fixes off for that site. Pages that rebuild their text may lose fixes.</p>
 </section>
 
+</main>
+<script src="defaults.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

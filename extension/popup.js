@@ -2,8 +2,27 @@
 // (content.js re-judges the open thread when they change) and shows what Tux
 // did on the current tab, lookup failures included.
 
+const tabs = document.querySelectorAll('nav button');
+for (const tab of tabs) tab.addEventListener('click', () => {
+    for (const button of tabs) {
+        button.setAttribute('aria-pressed', String(button === tab));
+        document.getElementById(button.getAttribute('aria-controls')).hidden = button !== tab;
+    }
+    document.getElementById(tab.getAttribute('aria-controls')).scrollTop = 0;
+});
+
 const inputs = [...document.querySelectorAll('[data-key]')];
-let defaults = {};
+// The panel's own copy of the defaults, from defaults.js, so it can be set up on
+// any tab. Before 4.8.18 only a Reddit tab could supply them, and a first visit
+// to the panel anywhere else found every input disabled.
+// A Reddit tab that answers replaces this with the same values (refresh).
+const OWN_DEFAULTS = (() => {
+    const d = globalThis.TuxDefaults;
+    if (!d) return {};
+    return { ...Object.fromEntries(d.TUNABLE.map(k => [k, d.CONFIG[k]])),
+             slopWeights: d.DEFAULT_SLOP_WEIGHTS };
+})();
+let defaults = OWN_DEFAULTS;
 let slop = {};   // word -> [category, points], as the panel shows it
 
 function renderWords() {
@@ -16,6 +35,9 @@ function renderWords() {
         row.innerHTML = `<span></span><select><option>grammar</option><option>slang</option></select>` +
                         `<input type="number" min="0" step="1"><button class="x" title="Remove">✕</button>`;
         row.children[0].textContent = word;
+        row.children[1].setAttribute('aria-label', 'Category for ' + word);
+        row.children[2].setAttribute('aria-label', 'Points for ' + word);
+        row.children[3].setAttribute('aria-label', 'Remove ' + word);
         row.children[1].value = cat;
         row.children[2].value = pts;
         row.children[1].addEventListener('change', e => { slop[word][0] = e.target.value; save(); });
@@ -44,7 +66,7 @@ function save() {
 }
 
 function row(name, value, cls = '') {
-    return `<span class="${cls}">${name}</span><span class="n ${cls}">${value}</span>`;
+    return `<span class="stat ${cls}"><span>${name}</span><span class="n">${value}</span></span>`;
 }
 
 function showStats(r) {
@@ -53,10 +75,11 @@ function showStats(r) {
     const fails = f.noBody + f.noScore + f.noThingId + (f.noText || 0) + (f.thrown || 0);
     const box = document.getElementById('stats');
     box.innerHTML =
-        row('Top-level comments judged', s.judged) +
-        row('Hidden', `${hidden} <span class="ok">(short ${s.hidden.Short || 0}, slop ${s.hidden.Slop || 0}, collapsed ${s.hidden.Collapsed || 0})</span>`) +
-        row('🤵‍♂️ Tuxedos', s.tuxedos, 'tux') +
-        row('⭐ Heroes', s.heroes, 'hero') +
+        row('Top-level comments judged', s.judged, 'wide') +
+        row('Hidden', hidden, 'wide') +
+        `<span class="ok breakdown">Short ${s.hidden.Short || 0} · Slop ${s.hidden.Slop || 0} · Collapsed ${s.hidden.Collapsed || 0}</span>` +
+        row('Tuxedos', s.tuxedos, 'tux') +
+        row('Heroes', s.heroes, 'hero') +
         row('Spared by upvotes', s.sparedByUpvotes) +
         row('Paragraphs fixed', s.paragraphsFixed) +
         (fails
@@ -65,7 +88,7 @@ function showStats(r) {
               row('Unreadable: no id', f.noThingId, f.noThingId ? 'fail' : '') +
               row('No text after waiting', f.noText || 0, f.noText ? 'fail' : '') +
               row('Errors (see console)', f.thrown || 0, f.thrown ? 'fail' : '')
-            : row('Lookup failures', 'none', 'ok'));
+            : row('Lookup failures', 'none', 'ok wide'));
     box.hidden = false;
     document.getElementById('ver').textContent = 'v' + r.version;
     if (r.parade) {
@@ -85,9 +108,12 @@ async function refresh() {
         const r = await chrome.tabs.sendMessage(tab.id, { type: 'tux-stats' });
         defaults = r.defaults;
         live = r;
+        document.getElementById('offpage').hidden = true;
         showStats(r);
         return r.config;
     } catch {
+        document.getElementById('stats').hidden = true;
+        document.getElementById('paradeBox').hidden = true;
         document.getElementById('offpage').hidden = false;
         return null;
     }
@@ -96,8 +122,8 @@ async function refresh() {
 async function init() {
     const cfg = await refresh();
     const { tuxSettings } = await chrome.storage.local.get('tuxSettings');
-    if (!cfg && !tuxSettings) {
-        // Off Reddit and never tuned: there are no values to show yet.
+    if (!cfg && !tuxSettings && !Object.keys(defaults).length) {
+        // No page answered, nothing saved, and defaults.js missing: nothing to show.
         inputs.forEach(el => { el.disabled = true; });
         document.getElementById('reset').disabled = true;
         document.getElementById('add').disabled = true;
