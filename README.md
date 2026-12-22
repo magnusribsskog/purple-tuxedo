@@ -1,6 +1,6 @@
 # Purple Tuxedo of Shame
 
-A Chrome extension that makes Reddit threads worth reading, and quietly fixes
+"Tux" for short. A Chrome extension that makes Reddit threads worth reading, and quietly fixes
 the grammar in them.
 
 On Reddit, it hides low-effort comments, unless someone replied with
@@ -12,6 +12,8 @@ apostrophes (`dont` → `don't`), a lowercase `i`, sentences that start in
 lowercase. It never touches slang, links, code or anything you are typing.
 On Reddit this is on by default. On other sites it is experimental and off
 until you switch it on.
+
+It works on `www.reddit.com`; the old layout at `old.reddit.com` is left alone.
 
 Everything happens locally in your browser. Nothing is sent anywhere.
 
@@ -64,9 +66,10 @@ To make the panel larger or smaller, drag the grip in its bottom-left corner.
 Double-click the grip to go back to 100%. It works from the keyboard as well:
 tab to it and use the arrow keys.
 
-**Lookup failures** on the Thread tab counts comments Tux could not read. It
-leaves those alone, and the number should be zero. If it climbs, Reddit has
-probably changed its page structure.
+**Lookup failures** on the Thread tab should say *none*. If Tux could not read
+some comments, rows named **Unreadable** appear there with a count of each kind.
+It leaves those comments alone. If the numbers climb, Reddit has probably changed
+its page structure.
 
 A comment with a picture, GIF or video in it is never hidden for being
 short: the picture is the point. Any words in it still count towards the slop
@@ -114,13 +117,15 @@ parade leaves by itself after ten minutes.
 The parade is also the quickest way to report a problem, and one report can
 carry many of them:
 
-1. **Click a stamp** to open a card with everything about that paragraph:
+1. **Click a stamp** (on Reddit, **Alt-click the paragraph** instead) to open a
+   card with everything about that paragraph:
    before and after, each correction with its rule, and where it sits on the
    page. Pick a verdict (*wrong fix*, *should have fixed*, *right but ugly*,
    *just curious*) and describe what you see in your own words.
 2. **Alt-click any paragraph** to report a fix the fixer *missed*.
 3. **Add to report**. Findings collect across pages until you send them.
-4. In the panel, press **📮 Ship report**. One `.org` file is saved in a
+4. In the panel, on the **Other sites** tab, press **📮 Ship report**. That
+   goes for findings from Reddit too. One `.org` file is saved in a
    `tux-bugs` folder inside your Downloads (you can rename the folder there).
 
 Attach that file to an [issue](https://github.com/magnusribsskog/purple-tuxedo/issues),
@@ -149,10 +154,12 @@ Not yet in the Chrome Web Store.
 1. Download or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the `extension` folder.
+4. Reload any Reddit tabs you already had open.
 
-Chrome will ask for access to all sites. That is for the experimental
+The extension has access to all sites. That is for the experimental
 grammar fixer on other sites: it needs it to read and repair text on those
-pages, though it stays idle until you switch it on. It will also ask to
+pages, though it stays idle until you switch it on. Reading
+text in some of those pages also takes Chrome's scripting permission. It can also
 manage your downloads: that is only so a bug report can be saved into its own
 folder instead of loose in Downloads. If you also run a separate grammar
 fixing extension, disable one of them.
